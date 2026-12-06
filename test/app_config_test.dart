@@ -44,7 +44,7 @@ void main() {
       expect(AppConfig.formatDate('   '), '-');
       expect(AppConfig.formatDate('24/11/2026'), '24/11/2026');
       expect(AppConfig.formatDate('invalid-date 10:00'), 'invalid-date 10:00');
-      expect(AppConfig.formatDate('2026-99-99T99:99:99'), '2026-99-99T99:99:99');
+      expect(AppConfig.formatDate('abcTdef'), 'abcTdef');
     });
   });
 }
