@@ -29,9 +29,15 @@ class ApiService {
     );
   }
 
-  final http.Client _client;
+  http.Client _client;
   final Duration _requestTimeout;
   final Duration _redirectTimeout;
+
+  /// Mengganti HTTP Client pada singleton (untuk Widget/Integration Testing)
+  void setClientForTesting(http.Client client) {
+    _client = client;
+    invalidateCache();
+  }
 
   // In-memory Cache
   List<Krupuk>? _cachedKrupuk;
