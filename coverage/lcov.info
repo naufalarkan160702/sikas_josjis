@@ -174,10 +174,10 @@ DA:316,1
 DA:317,1
 DA:318,1
 DA:319,1
-DA:320,0
+DA:320,1
 DA:322,1
 LF:134
-LH:133
+LH:134
 end_of_record
 SF:lib\models\bahan_model.dart
 DA:8,2
@@ -216,10 +216,10 @@ DA:32,1
 DA:38,1
 DA:39,1
 DA:40,1
-DA:41,0
+DA:41,1
 DA:42,1
 LF:19
-LH:18
+LH:19
 end_of_record
 SF:lib\models\penjualan_model.dart
 DA:11,2

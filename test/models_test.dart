@@ -28,6 +28,10 @@ void main() {
       final updated = krupuk.copyWith(harga: 18000);
       expect(updated.idKrupuk, 'KRP-001');
       expect(updated.harga, 18000.0);
+
+      final renamed = krupuk.copyWith(namaKrupuk: 'Kerupuk Bawang Spesial');
+      expect(renamed.namaKrupuk, 'Kerupuk Bawang Spesial');
+      expect(renamed.harga, 15000.0);
     });
 
     test('Partisi Invalid: JSON kosong atau harga tidak valid memakai nilai default aman', () {

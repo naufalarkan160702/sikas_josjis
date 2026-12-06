@@ -487,14 +487,32 @@ void main() {
       expect(penjualanReads, 1);
       expect(bahanReads, 1);
 
+      // Hapus penjualan_kerupuk hanya mereset cache penjualan
+      await api.deleteRecord(sheetName: 'penjualan_kerupuk', id: 'PNJ-1');
+      await api.fetchKrupuk();
+      await api.fetchPenjualan();
+      await api.fetchBahan();
+      expect(krupukReads, 2);
+      expect(penjualanReads, 2);
+      expect(bahanReads, 1);
+
+      // Hapus belanja_bahan_baku hanya mereset cache bahan
+      await api.deleteRecord(sheetName: 'belanja_bahan_baku', id: 'BHN-1');
+      await api.fetchKrupuk();
+      await api.fetchPenjualan();
+      await api.fetchBahan();
+      expect(krupukReads, 2);
+      expect(penjualanReads, 2);
+      expect(bahanReads, 2);
+
       // Hapus sheet lain mereset semua cache
       await api.deleteRecord(sheetName: 'other_sheet', id: 'X-1');
       await api.fetchKrupuk();
       await api.fetchPenjualan();
       await api.fetchBahan();
       expect(krupukReads, 3);
-      expect(penjualanReads, 2);
-      expect(bahanReads, 2);
+      expect(penjualanReads, 3);
+      expect(bahanReads, 3);
     });
   });
 }
