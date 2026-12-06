@@ -8,7 +8,30 @@ import '../models/bahan_model.dart';
 class ApiService {
   static final ApiService _instance = ApiService._internal();
   factory ApiService() => _instance;
-  ApiService._internal();
+  ApiService._internal({
+    http.Client? client,
+    Duration requestTimeout = const Duration(seconds: 50),
+    Duration redirectTimeout = const Duration(seconds: 35),
+  })  : _client = client ?? http.Client(),
+        _requestTimeout = requestTimeout,
+        _redirectTimeout = redirectTimeout;
+
+  /// Konstruktor terpisah untuk keperluan Unit Testing / HTTP Mocking
+  factory ApiService.withClient(
+    http.Client client, {
+    Duration requestTimeout = const Duration(seconds: 50),
+    Duration redirectTimeout = const Duration(seconds: 35),
+  }) {
+    return ApiService._internal(
+      client: client,
+      requestTimeout: requestTimeout,
+      redirectTimeout: redirectTimeout,
+    );
+  }
+
+  final http.Client _client;
+  final Duration _requestTimeout;
+  final Duration _redirectTimeout;
 
   // In-memory Cache
   List<Krupuk>? _cachedKrupuk;
@@ -23,84 +46,97 @@ class ApiService {
   // Durasi cache 3 menit untuk meminimalkan beban Google Apps Script
   static const Duration _cacheDuration = Duration(minutes: 3);
 
-  void invalidateCache({bool krupuk = true, bool penjualan = true, bool bahan = true}) {
-    if (krupuk) {
+  void invalidateCache({bool? krupuk, bool? penjualan, bool? bahan}) {
+    final invalidateAll = krupuk == null && penjualan == null && bahan == null;
+    if (invalidateAll || krupuk == true) {
       _cachedKrupuk = null;
       _cachedKrupukTime = null;
     }
-    if (penjualan) {
+    if (invalidateAll || penjualan == true) {
       _cachedPenjualan = null;
       _cachedPenjualanTime = null;
     }
-    if (bahan) {
+    if (invalidateAll || bahan == true) {
       _cachedBahan = null;
       _cachedBahanTime = null;
     }
   }
 
-  // Helper method untuk GET request dengan batas waktu yang lebih toleran (50 detik)
-  Future<String> _get(String action) async {
+  String _getValidatedBaseUrl() {
     final baseUrl = AppConfig.webAppUrl.trim();
     if (baseUrl.isEmpty) {
       throw Exception(
           'URL Web App Google Apps Script belum disetting. Silakan buka menu Pengaturan (ikon gerigi).');
     }
+    return baseUrl;
+  }
 
+  Never _handleRequestError(Object error, {required String timeoutMessage, required String fallbackPrefix}) {
+    if (error.toString().contains('TimeoutException')) {
+      throw Exception(timeoutMessage);
+    }
+    if (error is Exception) {
+      throw error;
+    }
+    throw Exception('$fallbackPrefix: $error');
+  }
+
+  // Helper method untuk GET request dengan batas waktu yang lebih toleran (50 detik)
+  Future<String> _get(String action) async {
+    final baseUrl = _getValidatedBaseUrl();
     final uri = Uri.parse(baseUrl).replace(queryParameters: {'action': action});
 
     try {
-      final response = await http.get(uri).timeout(const Duration(seconds: 50));
+      final response = await _client.get(uri).timeout(_requestTimeout);
 
       if (response.statusCode >= 200 && response.statusCode < 400) {
         return response.body;
-      } else {
-        throw Exception('Server mengembalikan kode status: ${response.statusCode}');
       }
+      throw Exception('Server mengembalikan kode status: ${response.statusCode}');
     } catch (e) {
-      if (e.toString().contains('TimeoutException')) {
-        throw Exception(
-            'Koneksi waktu habis (Timeout). Server Google Apps Script sedang warming up atau jaringan lambat. Silakan coba lagi.');
-      }
-      if (e is Exception) rethrow;
-      throw Exception('Gagal menghubungi server: $e');
+      _handleRequestError(
+        e,
+        timeoutMessage:
+            'Koneksi waktu habis (Timeout). Server Google Apps Script sedang warming up atau jaringan lambat. Silakan coba lagi.',
+        fallbackPrefix: 'Gagal menghubungi server',
+      );
     }
   }
 
   // Helper method untuk POST request (Cross-platform Android, iOS, Web, Desktop)
   Future<String> _post(Map<String, String> params) async {
-    final baseUrl = AppConfig.webAppUrl.trim();
-    if (baseUrl.isEmpty) {
-      throw Exception(
-          'URL Web App Google Apps Script belum disetting. Silakan buka menu Pengaturan (ikon gerigi).');
-    }
-
+    final baseUrl = _getValidatedBaseUrl();
     final uri = Uri.parse(baseUrl);
 
     try {
-      final response = await http.post(
-        uri,
-        body: params,
-      ).timeout(const Duration(seconds: 50));
+      final response = await _client
+          .post(uri, body: params)
+          .timeout(_requestTimeout);
 
-      if (response.statusCode >= 200 && response.statusCode < 400) {
+      if (response.statusCode >= 200 && response.statusCode < 300) {
         return response.body;
-      } else if (response.statusCode == 302 ||
-          response.statusCode == 301 ||
+      } else if (response.statusCode == 301 ||
+          response.statusCode == 302 ||
           response.statusCode == 303) {
         final redirectUrl = response.headers['location'];
         if (redirectUrl != null && redirectUrl.isNotEmpty) {
-          final redirResp =
-              await http.get(Uri.parse(redirectUrl)).timeout(const Duration(seconds: 35));
-          return redirResp.body;
+          final redirResp = await _client
+              .get(Uri.parse(redirectUrl))
+              .timeout(_redirectTimeout);
+          if (redirResp.statusCode >= 200 && redirResp.statusCode < 400) {
+            return redirResp.body;
+          }
+          throw Exception('Server mengembalikan kode status: ${redirResp.statusCode}');
         }
+        return response.body;
       }
-      return response.body;
+      throw Exception('Server mengembalikan kode status: ${response.statusCode}');
     } catch (e) {
-      if (e.toString().contains('TimeoutException')) {
-        throw Exception('Koneksi waktu habis saat menyimpan data. Silakan coba lagi.');
-      }
-      if (e is Exception) rethrow;
-      throw Exception('Gagal mengirim data ke server: $e');
+      _handleRequestError(
+        e,
+        timeoutMessage: 'Koneksi waktu habis saat menyimpan data. Silakan coba lagi.',
+        fallbackPrefix: 'Gagal mengirim data ke server',
+      );
     }
   }
 
