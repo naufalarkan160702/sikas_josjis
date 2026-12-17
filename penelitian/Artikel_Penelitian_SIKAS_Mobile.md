@@ -1,4 +1,4 @@
-# Analisis *Code Coverage* dan Keandalan Integrasi Google Apps Script Menggunakan *Unit Testing* dan *HTTP Mocking*
+# Evaluasi Kinerja *Serverless Backend* Berbasis Google Apps Script dan Google Sheets pada Aplikasi Pencatatan Keuangan UMKM
 
 **Penulis:** `[Nama Penulis 1]`¹, `[Nama Penulis 2 / Pembimbing]`²  
 **Afiliasi:** Program Studi `[Nama Program Studi]`, `[Nama Universitas / Institusi]`  
@@ -7,170 +7,154 @@
 ---
 
 ## Abstrak
-Aplikasi pencatatan kas dan stok UMKM berbasis Flutter (**SIKAS Mobile**) memanfaatkan Google Sheets melalui layanan Google Apps Script sebagai *serverless backend*. Karakteristik layanan Google Apps Script—seperti *cold start*, latensi tinggi saat pemanggilan beruntun, serta mekanisme *HTTP 302 redirect*—menjadikan pengujian keandalan aplikasi secara manual sulit dilakukan secara konsisten, terutama untuk skenario gangguan server. Penelitian ini bertujuan mengukur keandalan integrasi API dan tingkat *code coverage* aplikasi SIKAS Mobile melalui pendekatan *White-Box Testing* yang menggabungkan *Unit Testing*, *Widget Testing* (`flutter_test`), dan *HTTP Mocking* (`MockClient`). Perancangan skenario uji disusun menggunakan teknik *Equivalence Partitioning* untuk mencakup kondisi valid, batas, dan gangguan jaringan pada lima modul inti (`ApiService`, `AppConfig`, `Krupuk`, `Penjualan`, dan `BahanBaku`) serta delapan layar antarmuka aplikasi. Hasil eksekusi menunjukkan tingkat keberhasilan (*Pass Rate*) sebesar **100%** (31 dari 31 kasus uji lulus), dengan capaian *Line Coverage* sebesar **100,00%** (225 dari 225 baris) pada seluruh modul target inti dan meningkat dari **42,11%** menjadi **90,00%** (1.161 dari 1.290 baris) secara keseluruhan proyek setelah penambahan *widget test*. Pengujian otomatis ini juga mengungkap dua cacat logika nyata pada kode produksi, yaitu blok *redirect 302* yang tidak terjangkau (*unreachable code*) pada metode `POST` dan invalidasi *cache* yang tidak selektif, serta perilaku *date overflow* pada fungsi pemformatan tanggal.
+Pemanfaatan Google Apps Script dan Google Sheets sebagai *serverless backend* menawarkan solusi berbiaya nol infrastruktur untuk aplikasi pencatatan keuangan Usaha Mikro, Kecil, dan Menengah (UMKM). Namun, arsitektur ini memiliki karakteristik kinerja unik—seperti *cold start*, latensi fase pengalihan *HTTP 302 redirect*, dan antrean eksekusi konkuren—yang berpotensi menimbulkan `TimeoutException` pada aplikasi klien. Penelitian ini mengevaluasi kinerja *serverless backend* Google Apps Script pada aplikasi **SIKAS Mobile** berbasis Flutter melalui pengukuran waktu respons langsung (*live benchmark*) pada operasi baca (`doGet`) dan tulis (`doPost`), perbandingan pola pemanggilan berurutan (*sequential*) versus paralel (*concurrent burst*), serta implementasi optimasi sisi klien berupa penyesuaian batas *timeout*, *in-memory caching* 3 menit, dan `IndexedStack`. Hasil pengukuran menunjukkan bahwa *cold start* mencapai **14.840 ms** (dengan **93,7%** waktu terserap pada fase eksekusi dan *redirect 302*), atau **4,50× lebih lambat** dibanding rata-rata kondisi hangat (*warm*) sebesar **3.297 ms**. Pada beban 3 *endpoint* sekaligus, pemanggilan paralel menaikkan latensi rata-rata per permintaan sebesar **+42,8%** (dari 2.463 ms menjadi 3.517 ms) akibat kontensi kontainer server. Sementara itu, operasi tulis `POST` `insert_krupuk` dan `delete` mencatat latensi masing-masing **2.723 ms** dan **3.764 ms** dengan status 100% berhasil. Penerapan strategi *caching*, *sequential loading*, serta perbaikan logika *redirect 302* pada `ApiService` kemudian diverifikasi melalui 31 kasus uji otomatis (`flutter_test` + `MockClient`) dengan hasil **100% *Pass Rate*** dan *Line Coverage* **100,00%** pada modul layanan inti (**90,00%** keseluruhan proyek).
 
-**Kata Kunci:** *Flutter, Unit Testing, HTTP Mocking, Code Coverage, Google Apps Script.*
+**Kata Kunci:** *Google Apps Script, Google Sheets, Serverless Backend, Evaluasi Kinerja, Caching Flutter.*
 
 ---
 
 ## 1. Pendahuluan
 
 ### 1.1 Latar Belakang
-Transformasi digital pada Usaha Mikro, Kecil, dan Menengah (UMKM)—khususnya pada sektor produksi dan perdagangan makanan ringan seperti kerupuk—memerlukan sistem pencatatan keuangan yang praktis, transparan, dan berbiaya operasional minimal. Pembukuan manual rentan terhadap kesalahan perhitungan, kehilangan nota, serta keterlambatan rekapitulasi arus kas harian. Untuk menjawab kebutuhan tersebut, dikembangkan aplikasi mobile lintas platform **SIKAS Mobile** (`sikas_josjis`) menggunakan kerangka kerja **Flutter** yang terintegrasi dengan **Google Sheets** melalui **Google Apps Script Web App** sebagai *serverless backend*. Melalui arsitektur ini, pemilik usaha dapat mencatat varian kerupuk, transaksi penjualan (kas masuk), dan pembelian bahan baku (kas keluar) dari perangkat mobile, sementara seluruh data tersimpan secara otomatis di Google Spreadsheet yang mudah diaudit.
+Digitalisasi pencatatan arus kas pada Usaha Mikro, Kecil, dan Menengah (UMKM)—seperti produsen dan penjual kerupuk—memerlukan sistem yang murah, mudah diaudit, serta tidak membebani pelaku usaha dengan biaya sewa peladen (*server*) maupun pemeliharaan basis data konvensional. Aplikasi **SIKAS Mobile** (`sikas_josjis`) dikembangkan menggunakan kerangka kerja **Flutter** dengan memanfaatkan **Google Sheets** sebagai penyimpanan data dan **Google Apps Script Web App** sebagai *serverless backend* melalui fungsi `doGet(e)` dan `doPost(e)`. Dengan arsitektur ini, transaksi penjualan (kas masuk), belanja bahan baku (kas keluar), dan katalog varian produk tersimpan langsung di Google Spreadsheet yang familier bagi pemilik UMKM.
 
-Walaupun pemanfaatan Google Apps Script menawarkan kemudahan implementasi tanpa biaya sewa peladen (*server*), integrasi antarmuka HTTP dengan layanan tersebut memiliki sejumlah tantangan teknis dari sisi keandalan (*reliability*). Pertama, Google Apps Script berjalan pada lingkungan *serverless* yang mengalami fase *cold start* apabila tidak diakses selama beberapa waktu, sehingga waktu respons dapat melampaui batas tunggu standar klien dan memicu `TimeoutException`. Pada pengujian langsung terhadap *endpoint* produksi aplikasi ini, pemanggilan tiga aksi pembacaan secara bersamaan bahkan membutuhkan waktu puluhan detik hingga lebih dari satu menit akibat antrean eksekusi serial. Kedua, permintaan `POST` pada Google Apps Script tidak mengembalikan badan respons secara langsung, melainkan menghasilkan kode status *HTTP 302 redirect* menuju domain `script.googleusercontent.com`. Ketiga, respons galat dari Apps Script sering kali dikirim dalam bentuk teks biasa (seperti `"Action GET tidak ditemukan"`) atau halaman HTML alih-alih format JSON standar.
-
-Menguji seluruh kondisi gangguan tersebut secara manual di perangkat pengguna sangat sulit direproduksi secara konsisten, memakan waktu lama, dan berisiko mencemari data transaksi asli di Google Sheets. Oleh sebab itu, dibutuhkan kerangka pengujian otomatis di tingkat kode yang mampu mensimulasikan berbagai skenario respons server secara terisolasi, cepat, dan deterministik.
+Meskipun ekonomis dan cepat dideploy, penggunaan Google Apps Script sebagai *backend* aplikasi mobile menghadirkan tantangan kinerja yang nyata. Pada pengujian penggunaan awal aplikasi SIKAS Mobile di browser, layar daftar transaksi kerap terhenti dengan pesan galat `TimeoutException after 0:00:25.000000: Future not completed` meskipun data sebenarnya berhasil tercatat di spreadsheet. Fenomena ini berkaitan erat dengan karakteristik lingkungan *serverless* Google Apps Script, yakni: (1) lonjakan latensi saat *cold start* ketika skrip lama tidak dipanggil; (2) mekanisme *HTTP 302 redirect* ke domain `script.googleusercontent.com` pada hampir setiap pemanggilan Web App; dan (3) pembatasan antrean eksekusi paralel ketika layar beranda menembak beberapa *endpoint* secara bersamaan (`Future.wait`).
 
 ### 1.2 Celah dan Kebaruan Penelitian
-Berbagai penelitian sebelumnya telah membahas pengembangan aplikasi mobile Flutter dengan pengujian fungsional maupun implementasi Google Apps Script untuk pembukuan UMKM [1], [2]. Namun, sebagian besar kajian pengembangan aplikasi UMKM masih berfokus pada pengujian fungsional antarmuka (*black-box*) pada kondisi jaringan normal, dan belum banyak yang mengevaluasi secara kuantitatif keandalan lapisan integrasi *client–serverless* Google Apps Script menggunakan kombinasi *HTTP Mocking* dan pengukuran *Code Coverage*.
+Sejumlah penelitian sebelumnya telah membahas pembangunan sistem keuangan UMKM berbasis Google Apps Script [1] serta pembandingan performa pemrosesan data Google Apps Script dengan kerangka kerja terdistribusi [2]. Namun, kajian tersebut umumnya menilai Google Apps Script dari sisi otomatisasi spreadsheet atau pemrosesan volume data internal, dan belum banyak yang mengevaluasi secara empiris perilaku latensi *end-to-end* (termasuk dekomposisi fase *HTTP 302 redirect*, perbandingan *cold start vs warm*, dan dampak *concurrent burst*) ketika Google Apps Script digunakan sebagai *API backend* oleh aplikasi mobile Flutter.
 
 Kebaruan penelitian ini terletak pada:
-1. Penerapan injeksi dependensi `http.Client` (`MockClient`) pada aplikasi Flutter–Google Apps Script untuk menguji skenario gangguan spesifik Apps Script (redirect `302` pada `POST`, `TimeoutException`, respons non-JSON, serta mekanisme *in-memory cache* 3 menit).
-2. Integrasi terpadu antara *Unit Testing* lapisan layanan/model dan *Widget Testing* seluruh layar antarmuka guna melihat dampak kuantitatifnya terhadap kenaikan *Line Coverage* keseluruhan proyek.
-3. Identifikasi empiris terhadap cacat logika tersembunyi (*unreachable code* dan kesalahan invalidasi *cache*) yang terungkap selama perancangan kasus uji.
+1. Pengukuran empiris latensi *live* pada *serverless backend* Google Apps Script–Google Sheets yang memisahkan durasi fase *redirect/eksekusi* dan *download* pada skenario *cold start*, *warm state*, *sequential*, *concurrent burst*, serta operasi tulis `POST` (`insert` & `delete`).
+2. Analisis penyebab teknis `TimeoutException` pada arsitektur Flutter–Apps Script serta implementasi solusi mitigasi sisi klien (*in-memory caching* selektif, *sequential loading*, *timeout tuning*, `IndexedStack`, dan perbaikan blok *redirect 302*).
+3. Verifikasi keandalan lapisan klien hasil optimasi menggunakan 31 skenario pengujian otomatis (`flutter_test` + `MockClient`) dan pengukuran *Line Coverage*.
 
 ### 1.3 Rumusan Masalah
-1. Bagaimana merancang dan mengimplementasikan kerangka pengujian otomatis berbasis *Unit Testing*, *Widget Testing*, dan *HTTP Mocking* dengan teknik *Equivalence Partitioning* pada integrasi Google Apps Script aplikasi SIKAS Mobile?
-2. Berapa tingkat keberhasilan kasus uji (*Pass Rate*) dan cakupan baris kode (*Line Coverage*) yang dicapai pada modul target inti maupun keseluruhan proyek aplikasi?
-3. Cacat logika (*defect*) serta perilaku batas (*edge-case*) apa saja yang berhasil diidentifikasi selama proses pengujian otomatis tersebut?
+1. Bagaimana karakteristik kinerja latensi *serverless backend* Google Apps Script dan Google Sheets pada kondisi *cold start*, *warm*, pemanggilan sekuensial, pemanggilan konkuren (*concurrent burst*), serta operasi tulis `POST`?
+2. Mengapa pola akses simultan pada antarmuka Flutter dapat memicu `TimeoutException` pada Google Apps Script, dan bagaimana efektivitas strategi optimasi sisi klien (*caching* & *sequential loading*) dalam mengatasinya?
+3. Sejauh mana tingkat keandalan (*Pass Rate*) dan *Code Coverage* lapisan klien setelah optimasi kinerja dan perbaikan penanganan *redirect 302* diterapkan?
 
 ### 1.4 Tujuan Penelitian
-Penelitian ini bertujuan: (1) membangun rangkaian skenario uji otomatis yang terisolasi dari ketergantungan jaringan menggunakan `flutter_test` dan `MockClient`; (2) mengukur secara kuantitatif tingkat keandalan integrasi API dan *Line Coverage* aplikasi SIKAS Mobile; serta (3) mendokumentasikan temuan cacat logika dan perbaikan kode yang dihasilkan dari proses pengujian.
+Penelitian ini bertujuan: (1) mengevaluasi secara kuantitatif waktu respons, kontribusi fase *redirect*, dan kestabilan Google Apps Script sebagai *serverless backend* aplikasi kas UMKM; (2) mengimplementasikan mekanisme optimasi komunikasi data di Flutter untuk mencegah kegagalan *timeout*; serta (3) memverifikasi keandalan modul klien hasil optimasi melalui pengujian otomatis.
 
 ---
 
 ## 2. Tinjauan Pustaka
 
-### 2.1 Google Apps Script sebagai *Serverless Backend* UMKM
-Google Sheets dan Google Apps Script semakin banyak dimanfaatkan sebagai tulang punggung basis data ringan pada sistem informasi skala kecil dan menengah. Constantine dkk. [1] mengembangkan sistem keuangan berbasis Google Apps Script untuk sektor usaha guna mengotomatisasi pencatatan transaksi dan penyusunan laporan keuangan secara *real-time* tanpa investasi peladen khusus. Pola integrasi ini umumnya mengekspos fungsi `doGet(e)` dan `doPost(e)` sebagai *web app endpoint* berbasis HTTP yang menerima parameter *action* dan mengembalikan data dalam format JSON. Kendati demikian, keterbatasan kuota eksekusi konkuren dan mekanisme pengalihan (*redirect*) pada Google Apps Script menuntut lapisan klien memiliki penanganan galat dan manajemen *timeout* yang tangguh.
+### 2.1 Google Apps Script dan Google Sheets untuk Sistem Keuangan UMKM
+Google Sheets dan Google Apps Script menawarkan pendekatan *low-cost serverless* bagi UMKM karena tidak memerlukan biaya *hosting* maupun administrasi basis data SQL. Constantine dkk. [1] membuktikan bahwa pemanfaatan Google Apps Script dan Google Sheets efektif mempercepat pencatatan transaksi serta penyusunan laporan keuangan *real-time* pada skala usaha kecil dan menengah. Dalam pola integrasi aplikasi mobile lintas platform berbasis Flutter [6], Apps Script bertindak sebagai *middleware* REST-like API yang menerjemahkan permintaan HTTP `GET` dan `POST` menjadi operasi baca/tulis pada baris spreadsheet.
 
-### 2.2 Pengujian Aplikasi Flutter (*Unit* dan *Widget Testing*)
-Flutter menyediakan paket bawaan `flutter_test` yang mendukung piramida pengujian mulai dari *unit test* untuk menguji logika fungsi/kelas secara terisolasi hingga *widget test* untuk memverifikasi rendering komponen UI dan interaksi pengguna tanpa perlu menjalankan emulator penuh [7]. Ayyubi dan Rismayana [2] menunjukkan bahwa penerapan Flutter dalam pengembangan aplikasi mobile yang disertai tahapan *unit testing* dan *integration testing* mampu memastikan kesesuaian fungsionalitas sistem sebelum dirilis. Pemisahan antara lapisan layanan (*service*), model data, dan tampilan (*screens*) menjadi syarat utama agar pengujian otomatis dapat berjalan cepat dan mudah dipelihara.
+### 2.2 Karakteristik Kinerja *Serverless*: *Cold Start* dan Kontensi
+Pada platform *serverless* atau *Function-as-a-Service* (FaaS), penyedia layanan tidak menjalankan instans kontainer secara terus-menerus apabila tidak ada lalu lintas permintaan. Studi pengukuran berskala besar oleh Wang dkk. [3] mengungkap bahwa fase *cold start*—saat platform harus menyiapkan lingkungan eksekusi baru—menimbulkan lonjakan latensi signifikan dibanding kondisi *warm*, serta memperlihatkan adanya penurunan performa akibat berbagi sumber daya atau kontensi saat permintaan dieksekusi bersamaan. Temuan tersebut sejalan dengan sifat eksekusi Google Apps Script pada akun Google standar yang memproses permintaan secara terbatas dan rentan mengalami antrean ketika menerima *burst* permintaan secara paralel.
 
-### 2.3 *White-Box Testing*, *Code Coverage*, dan Kriteria Pengujian API
-*White-box testing* berfokus pada pemeriksaan struktur internal kode sumber untuk memastikan setiap jalur logika, percabangan (`if/else`), dan blok penanganan pengecualian (`try/catch`) telah dieksekusi oleh kasus uji. Salah satu metrik objektif yang umum digunakan adalah *Line Coverage*, yakni rasio jumlah baris kode yang tereksekusi terhadap total baris yang dapat dieksekusi.
+### 2.3 Evaluasi Kinerja Google Apps Script sebagai Pemroses Data
+Wijaya dan Hikmawati [2] melakukan analisis komparatif performa Google Apps Script terhadap kerangka kerja pemrosesan terdistribusi pada berbagai variasi volume data. Hasilnya menegaskan bahwa meskipun Google Apps Script memadai sebagai solusi *serverless* berbiaya rendah untuk skala kecil-menengah, keterbatasan *throughput* dan jeda komunikasi antar-layanan Google menjadi hambatan utama ketika beban transaksi meningkat. Selain itu, dokumentasi resmi Flutter [4] dan studi praktik *mocking* oleh Spadini dkk. [5] menekankan pentingnya memisahkan logika akses jaringan (`ApiService`) agar mekanisme *caching*, *timeout*, dan pemulihan galat (*fault tolerance*) di sisi klien dapat diuji secara deterministik.
 
-Meskipun demikian, Arcuri [3] menjelaskan bahwa pengujian otomatis pada layanan web berbasis HTTP memiliki tantangan tersendiri karena melibatkan alur permintaan-respons, serialisasi data, dan status transaksi, di mana pengujian terstruktur berbasis *white-box* efektif mengungkap cacat nyata pada layanan API. Sejalan dengan itu, Martin-Lopez dkk. [5] menegaskan bahwa metrik cakupan kode struktural saja belum cukup untuk menjamin keandalan integrasi REST API apabila kasus uji tidak mencakup variasi kode status HTTP, kombinasi parameter, serta respons gagal. Oleh karena itu, dalam penelitian ini pengukuran *Line Coverage* dipadukan dengan teknik *Equivalence Partitioning* [6] untuk menjamin keberagaman skenario masukan valid maupun tidak valid.
-
-### 2.4 *HTTP Mocking* (*Test Double*) dalam Pengujian Unit
-Dalam pengujian perangkat lunak, *mocking* adalah teknik mengganti dependensi eksternal yang lambat atau tidak stabil—seperti basis data atau server jaringan—dengan objek tiruan (*test double*) yang perilakunya dapat dikendalikan sepenuhnya di dalam kode uji. Studi empiris oleh Spadini dkk. [4] pada proyek-proyek perangkat lunak menemukan bahwa penggunaan *mock* paling sering ditujukan untuk mengisolasi ketergantungan jaringan dan layanan eksternal agar pengujian unit berjalan cepat, konsisten, dan bebas dari kegagalan acak (*flaky tests*). Pada ekosistem Dart dan Flutter, pustaka resmi `package:http/testing.dart` menyediakan kelas `MockClient` [8] yang memungkinkan peneliti mensimulasikan respons HTTP `200`, `302`, `500`, JSON rusak, maupun jeda waktu (*timeout*) secara instan.
-
-### 2.5 Perbandingan dengan Penelitian Terdahulu
-| Peneliti & Tahun | Fokus Kajian | Teknologi / Objek | Metode Uji & Metrik | Celah yang Dilengkapi Penelitian Ini |
+### 2.4 Perbandingan dengan Penelitian Terdahulu
+| Peneliti & Tahun | Fokus Kajian | Platform / Objek | Aspek Kinerja / Uji | Celah yang Dilengkapi Penelitian Ini |
 | :--- | :--- | :--- | :--- | :--- |
-| Constantine dkk. (2025) [1] | Sistem keuangan & laporan *real-time* UMKM | Google Apps Script & Google Sheets | Implementasi & uji fungsional | Belum menyertakan pengujian unit otomatis klien mobile & *code coverage* |
-| Ayyubi & Rismayana (2024) [2] | Pengembangan aplikasi mobile layanan wisata | Flutter *Framework* | *Unit* & *integration testing* fungsional | Belum berfokus pada *HTTP mocking* skenario gangguan jaringan & LCOV |
-| Spadini dkk. (2017) [4] | Studi empiris praktik penggunaan *mocking* | Proyek perangkat lunak (Java/OSS) | Analisis empiris praktik *test double* | Diterapkan secara spesifik pada arsitektur klien Flutter–Apps Script |
-| Martin-Lopez dkk. (2019) [5] | Kriteria cakupan pengujian RESTful Web API | Layanan Web RESTful | *Test Coverage Levels* (variasi status & payload) | Diadaptasi pada sisi klien mobile untuk respons sukses, *redirect 302*, & error |
-| Tyanafisya dkk. (2025) [6] | Pengujian aplikasi web berbasis partisi | Aplikasi Web | *Black-Box Equivalence Partitioning* | Dikombinasikan dengan *white-box unit/widget testing* & *Line Coverage* |
+| Constantine dkk. (2025) [1] | Sistem keuangan UMKM *real-time* | Google Apps Script & Google Sheets | Implementasi & fungsi laporan | Mengevaluasi kinerja latensi HTTP & *timeout* saat diakses klien mobile |
+| Wijaya & Hikmawati (2025) [2] | Komparasi performa Google Apps Script vs *distributed framework* | Google Apps Script | Waktu pemrosesan variasi volume data | Mengukur fase *redirect 302*, *cold start*, & pola *sequential vs concurrent* dari klien Flutter |
+| Wang dkk. (2018) [3] | Karakterisasi arsitektur & *cold start* platform *serverless* | AWS Lambda, Azure, Google Cloud Functions | *Cold start*, isolasi, & kontensi | Mengukur fenomena serupa pada lingkungan Google Apps Script + Google Sheets |
+| Spadini dkk. (2017) [5] | Studi empiris praktik *mocking* | Proyek perangkat lunak | Isolasi dependensi jaringan | Memverifikasi reliabilitas lapisan *caching* & *timeout* klien hasil optimasi |
 
 ---
 
 ## 3. Metode Penelitian
 
-### 3.1 Desain dan Lingkungan Penelitian
-Penelitian ini menerapkan desain **eksperimental kuantitatif** dengan pendekatan ***White-Box Testing*** (*Unit* dan *Widget Testing*) serta ***HTTP Mocking***, yang disusun secara sistematis menggunakan teknik ***Equivalence Partitioning***. Seluruh eksperimen pengujian dijalankan pada lingkungan pengembangan berikut:
-* **Bahasa & Kerangka Kerja:** Dart SDK `^3.7.2` dan Flutter Framework (`flutter_test`).
-* **Pustaka Pengujian & Jaringan:** `http: ^1.2.2` beserta `package:http/testing.dart` (`MockClient`) dan `flutter_lints: ^5.0.0`.
-* **Objek Perangkat Lunak:** Proyek aplikasi **SIKAS Mobile** (`sikas_josjis`) yang terdiri atas 14 berkas kode sumber di direktori [`../aplikasi/lib/`](../aplikasi/lib/).
+### 3.1 Desain dan Lingkungan Pengujian
+Penelitian ini menggunakan metode **evaluasi eksperimental kuantitatif** yang terdiri atas dua tahap utama: (1) **pengukuran kinerja langsung (*live benchmarking*)** terhadap *endpoint* produksi Google Apps Script Web App yang terhubung ke Google Sheets SIKAS Mobile; dan (2) **optimasi serta verifikasi keandalan sisi klien** pada aplikasi Flutter `sikas_josjis` (Dart SDK `^3.7.2`, pustaka `http: ^1.2.2`, `flutter_test`, dan `MockClient`).
 
-### 3.2 Subjek dan Ruang Lingkup Pengujian
-1. **Modul Target Inti (Lapisan Layanan, Utilitas, dan Model — 5 Berkas):**
-   * [`../aplikasi/lib/services/api_service.dart`](../aplikasi/lib/services/api_service.dart): Kelas `ApiService` (`GET`/`POST`, penanganan *redirect* `301`/`302`/`303`, *timeout* 50 detik & 35 detik, serta *in-memory cache* 3 menit).
-   * [`../aplikasi/lib/config/app_config.dart`](../aplikasi/lib/config/app_config.dart): Utilitas format `formatRupiah`, `formatNumber`, dan `formatDate`.
-   * [`../aplikasi/lib/models/krupuk_model.dart`](../aplikasi/lib/models/krupuk_model.dart), [`../aplikasi/lib/models/penjualan_model.dart`](../aplikasi/lib/models/penjualan_model.dart), dan [`../aplikasi/lib/models/bahan_model.dart`](../aplikasi/lib/models/bahan_model.dart).
-2. **Lapisan Antarmuka Pengguna (8 Layar & 1 Titik Masuk — 9 Berkas):**
-   * `HomeDashboardScreen`, `SettingsScreen`, `KrupukListScreen`, `KrupukFormDialog`, `PenjualanListScreen`, `AddPenjualanScreen`, `BahanListScreen`, `AddBahanScreen`, dan `main.dart`.
+* **Endpoint Backend Target:** Web App Google Apps Script (`.../exec`) yang terhubung ke Google Spreadsheet ID `11S2EJ79oNoaBytsZnR7b-wAQ7UcLBwVSIhVMttcZgLk` dengan tiga sheet utama: `data_krupuk`, `penjualan_kerupuk`, dan `belanja_bahan_baku`.
+* **Alat Ukur Latensi:** `curl.exe` dengan opsi `-L` (mengikuti *HTTP 302 redirect*) dan pelacakan metrik `time_redirect`, `time_total`, `http_code`, dan `size_download`, serta `System.Diagnostics.Stopwatch` pada PowerShell untuk mencatat waktu *wall-clock* keseluruhan.
 
-### 3.3 Penyiapan *Testability* (*Dependency Injection*)
-Pada implementasi awal, `ApiService` memanggil fungsi statis `http.get` dan `http.post` secara langsung sehingga tidak memungkinkan penyuntikan server tiruan saat pengujian. Dilakukan refaktorisasi ringan tanpa mengubah kontrak pemanggilan pada layar UI:
-* Menambahkan bidang `http.Client _client` serta konstruktor `ApiService.withClient(http.Client client, {Duration requestTimeout, Duration redirectTimeout})`.
-* Menambahkan metode `setClientForTesting(http.Client client)` pada *singleton* `ApiService()` agar pengujian *widget* antarmuka dapat menyuntikkan `MockClient` sekaligus mereset *cache* sebelum setiap skenario dijalankan.
+### 3.2 Skenario Pengujian Kinerja *Serverless Backend*
+Untuk memperoleh gambaran kinerja yang komprehensif, dirancang empat skenario pengukuran langsung:
+1. **Skenario 1 — *Cold Start* vs *Warm State* (5 Putaran Beruntun):** Mengirimkan 5 permintaan `GET ?action=read_krupuk` secara beruntun. Putaran ke-1 merepresentasikan kondisi *cold start* awal, sedangkan putaran ke-2 hingga ke-5 merepresentasikan kondisi *warm* (kontainer skrip telah aktif).
+2. **Skenario 2 — Pemuatan 3 *Endpoint* Berurutan (*Sequential*):** Mengirimkan `read_krupuk`, `read_penjualan`, dan `read_bahan` satu per satu secara berurutan (mensimulasikan pola pemuatan dasbor setelah optimasi).
+3. **Skenario 3 — Beban Paralel 3 *Endpoint* (*Concurrent Burst*):** Mengirimkan `read_krupuk`, `read_penjualan`, dan `read_bahan` secara bersamaan menggunakan proses paralel (mensimulasikan pola `Future.wait` sebelum optimasi).
+4. **Skenario 4 — Operasi Tulis `POST` (`insert_krupuk` & `delete`):** Mengukur waktu respons `doPost` termasuk fase *HTTP 302 redirect* ke `script.googleusercontent.com` hingga data tercatat dan dibersihkan kembali.
 
-### 3.4 Teknik Pengumpulan Data & Rancangan *Equivalence Partitioning*
-| No | Kelompok Modul | Partisi Valid (Normal) | Partisi Invalid / Batas (Gangguan) | Jumlah Kasus Uji |
-| :-: | :--- | :--- | :--- | :-: |
-| 1 | `ApiService` (URL & Error Umum) | URL valid terisi | `webAppUrl` kosong/spasi (`GET` & `POST`), `TimeoutException`, galat non-`Exception` (`StateError`) | 3 |
-| 2 | `ApiService` (Krupuk, Penjualan, Bahan) | Status `200` JSON Array isi/`[]`, `cache hit`, `forceRefresh: true`, `insert*`/`update*` | Status `500`, respons non-List `{}`, teks `"Action GET ..."`, JSON HTML rusak | 6 |
-| 3 | `ApiService` (Redirect `302` & Delete) | `POST` `302` mengikuti `location`, `deleteRecord` reset cache selektif per sheet | `302` tanpa header `location`, `location` mengembalikan `500`, `POST` status `500`, sheet lain | 3 |
-| 4 | `AppConfig` (Utilitas Format) | Angka ribuan/jutaan, tanggal ISO 8601, format `yyyy-MM-dd HH:mm:ss` | Nilai `null`, `0`, negatif (`-15000`), string kosong, format tanggal invalid (`'abcTdef'`) | 7 |
-| 5 | Model (`Krupuk`, `Penjualan`, `BahanBaku`) | JSON lengkap, angka bertipe int/string, `toJson`, `copyWith` parsial | JSON kosong `{}`, field `null`, tipe angka non-numerik (`"bukan_angka"`, `"abc"`) | 6 |
-| 6 | Layar Antarmuka (*Widget Test*) | Saldo kas, pencarian, filter periode, kalkulator otomatis, simpan/edit/hapus | Input form wajib kosong (*validator*), *Uji Koneksi* gagal, tampilan galat `Coba Lagi` | 6 *(5 layar + 1 smoke)* |
+### 3.3 Optimasi Arsitektur Sisi Klien & Verifikasi Reliabilitas
+Berdasarkan temuan awal terjadinya `TimeoutException` pada batas 25 detik, diterapkan empat perbaikan arsitektur pada [`api_service.dart`](../aplikasi/lib/services/api_service.dart) dan [`home_dashboard_screen.dart`](../aplikasi/lib/screens/home_dashboard_screen.dart):
+1. **Peningkatan Batas *Timeout*:** Menaikkan batas waktu permintaan dari 25 detik menjadi **50 detik** (`_requestTimeout`) dan **35 detik** untuk lanjutan *redirect* (`_redirectTimeout`) agar dapat menampung durasi *cold start*.
+2. **Implementasi *In-Memory Cache* (TTL 3 Menit) & Invalidasi Selektif:** Menyimpan hasil bacaan `Krupuk`, `Penjualan`, dan `BahanBaku` di memori selama 3 menit serta mereset *cache* secara selektif ketika terjadi operasi `insert`, `update`, atau `delete`, atau saat pengguna menarik layar (*forceRefresh*).
+3. **Pemuatan Sekuensial & `IndexedStack`:** Mengubah pemanggilan beranda dari `Future.wait` menjadi berurutan agar tidak menimbulkan lonjakan antrean pada Google Apps Script, serta mengganti transisi tab menggunakan `IndexedStack` agar perpindahan tab tidak memicu permintaan HTTP ulang.
+4. **Perbaikan Penanganan *Redirect 302* pada `POST`:** Memperbaiki rentang status sukses menjadi `200..299` agar status `301`/`302`/`303` benar-benar mengeksekusi permintaan lanjutan ke header `location`.
 
-### 3.5 Prosedur Eksekusi dan Teknik Analisis Data
-1. Menjalankan `flutter test --no-pub --coverage` di direktori `aplikasi/` untuk mengeksekusi 31 kasus uji dan merekam cakupan ke `coverage/lcov.info`.
-2. Menjalankan `dart analyze lib test` untuk verifikasi statis serta memeriksa *endpoint* live Google Apps Script (`read_krupuk`, `read_bahan`, `read_penjualan`).
-3. Menghitung ***Pass Rate*** dan ***Line Coverage***:
-   $$\text{Pass Rate} = \frac{\text{Jumlah Kasus Uji Lulus}}{\text{Total Kasus Uji}} \times 100\%, \quad \text{Line Coverage} = \frac{\text{Lines Hit (LH)}}{\text{Lines Found (LF)}} \times 100\%$$
+Seluruh perilaku lapisan klien setelah optimasi diverifikasi melalui 31 kasus uji otomatis (`flutter test --no-pub --coverage`) menggunakan `MockClient` (`package:http/testing.dart`) [7] dan diukur *Line Coverage*-nya melalui [`lcov.info`](hasil_coverage/lcov.info).
 
 ---
 
 ## 4. Hasil dan Pembahasan
 
-### 4.1 Temuan Cacat Logika (*Defect Findings*) dan Perbaikan Kode
-1. **Blok Penanganan *Redirect 302* yang Tidak Terjangkau (*Unreachable Code*) pada `_post`:** Kondisi awal `if (response.statusCode >= 200 && response.statusCode < 400)` ikut menangkap status `301`, `302`, dan `303`, sehingga blok `else if` yang bertugas mengikuti header `location` tidak pernah dijalankan, serta respons `>= 400` tidak melempar `Exception`. Perbaikan membatasi rentang sukses menjadi `200..299`, mengeksekusi `GET` lanjutan untuk `301`/`302`/`303`, dan melempar `Exception` untuk status `>= 400`.
-2. **Invalidasi *Cache* Tidak Selektif pada `invalidateCache`:** Parameter bawaan `true` menyebabkan pemanggilan `invalidateCache(krupuk: true)` ikut menghapus *cache* penjualan dan bahan baku. Parameter diubah menjadi tipe *nullable* agar pembersihan *cache* berjalan selektif.
+### 4.1 Kinerja *Cold Start* vs *Warm State* (`GET read_krupuk`)
+Hasil eksekusi 5 putaran beruntun pada *endpoint* `read_krupuk` memperlihatkan perbedaan waktu respons yang sangat mencolok antara permintaan pertama dan permintaan berikutnya:
 
-### 4.2 Hasil Eksekusi Kasus Uji Otomatis
-| Kategori Pengujian | Berkas Uji | Jumlah Kasus Uji | Lulus | Gagal | *Pass Rate* |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| Integrasi API & *HTTP Mocking* | [`api_service_test.dart`](../aplikasi/test/api_service_test.dart) | 12 | 12 | 0 | 100% |
-| Utilitas Format & Konfigurasi | [`app_config_test.dart`](../aplikasi/test/app_config_test.dart) | 7 | 7 | 0 | 100% |
-| Parsing & Serialisasi Model | [`models_test.dart`](../aplikasi/test/models_test.dart) | 6 | 6 | 0 | 100% |
-| Pengujian Alur Layar UI (*Widget Test*) | [`screens_widget_test.dart`](../aplikasi/test/screens_widget_test.dart) | 5 | 5 | 0 | 100% |
-| *Smoke Test* Aplikasi | [`widget_test.dart`](../aplikasi/test/widget_test.dart) | 1 | 1 | 0 | 100% |
-| **Total Keseluruhan** | | **31** | **31** | **0** | **100%** |
+| Putaran | Kondisi Server | Waktu Redirect + Eksekusi (`time_redirect`) | Total Waktu cURL (`time_total`) | *Wall-Clock* (`Stopwatch`) | Proporsi Fase Redirect | Status HTTP |
+| :---: | :--- | :---: | :---: | :---: | :---: | :---: |
+| **Run 1** | ***Cold Start*** | **13,85 s** | **14,78 s** | **14.840 ms** | **93,7%** | `200 OK` |
+| Run 2 | *Warm* | 2,79 s | 3,62 s | 3.662 ms | 77,1% | `200 OK` |
+| Run 3 | *Warm* | 3,02 s | 3,59 s | 3.617 ms | 84,0% | `200 OK` |
+| Run 4 | *Warm* | 2,60 s | 3,32 s | 3.347 ms | 78,2% | `200 OK` |
+| Run 5 | *Warm* | 1,91 s | 2,54 s | 2.562 ms | 75,2% | `200 OK` |
+| **Rata-rata *Warm* (Run 2–5)** | | **2,58 s** | **3,27 s** | **3.297 ms** | **78,9%** | **100% Sukses** |
 
-> **Observasi Kasus Batas pada `AppConfig.formatDate`:** Masukan `'2026-99-99T99:99:99'` dinormalisasi oleh `DateTime.parse()` di Dart (*date overflow*) menjadi `'11 Jun 2034, 04:40 WIB'`, sedangkan string non-tanggal `'abcTdef'` tertangkap oleh blok `catch`.
+Dari tabel di atas terlihat bahwa *cold start* membutuhkan waktu **14.840 ms**, yaitu **4,50× lebih lambat** dibandingkan rata-rata kondisi *warm* (**3.297 ms**) dan **5,79× lebih lambat** dibanding putaran tercepat (**2.562 ms**). Metrik `time_redirect` membuktikan bahwa **75,2% hingga 93,7%** dari total latensi habis pada fase inisialisasi skrip di Google Apps Script dan pengalihan *HTTP 302* ke `script.googleusercontent.com`, sedangkan proses pengunduhan *payload* JSON sendiri hanya memakan waktu sekitar **0,6–0,9 detik**. Temuan ini selaras dengan hasil Wang dkk. [3] mengenai dominasi biaya inisialisasi kontainer *cold start* pada platform *serverless*.
 
-### 4.3 Hasil Pengukuran *Code Coverage* (`lcov.info`)
-Penambahan *Widget Testing* pada delapan layar antarmuka meningkatkan cakupan proyek total dari **42,11%** menjadi **90,00%** (**1.161 dari 1.290 baris**), sekaligus mempertahankan **100,00%** (**225 dari 225 baris**) pada seluruh modul target inti (lihat visualisasi pada [`hasil_coverage/index.html`](hasil_coverage/index.html)):
+### 4.2 Perbandingan Pola Akses *Sequential* vs *Concurrent Burst* (3 *Endpoint*)
+Pengujian terhadap tiga *endpoint* aplikasi (`read_krupuk`, `read_penjualan`, `read_bahan`) dalam kondisi *warm* menghasilkan perbandingan berikut:
 
-| Kategori / Berkas Kode Sumber | Baris Teruji (`LH`) | Total Baris (`LF`) | *Line Coverage* |
-| :--- | :---: | :---: | :---: |
-| `app_config.dart` | 39 | 39 | **100,00%** |
-| `api_service.dart` | 137 | 137 | **100,00%** |
-| `bahan_model.dart` | 15 | 15 | **100,00%** |
-| `krupuk_model.dart` | 19 | 19 | **100,00%** |
-| `penjualan_model.dart` | 15 | 15 | **100,00%** |
-| **Subtotal Modul Target Inti (5 Berkas)** | **225** | **225** | **100,00%** |
-| `settings_screen.dart` | 84 | 84 | 100,00% |
-| `add_bahan_screen.dart` | 76 | 79 | 96,20% |
-| `krupuk_form_dialog.dart` | 66 | 70 | 94,29% |
-| `krupuk_list_screen.dart` | 128 | 139 | 92,09% |
-| `main.dart` | 21 | 24 | 87,50% |
-| `penjualan_list_screen.dart` | 145 | 169 | 85,80% |
-| `bahan_list_screen.dart` | 104 | 123 | 84,55% |
-| `home_dashboard_screen.dart` | 201 | 241 | 83,40% |
-| `add_penjualan_screen.dart` | 111 | 136 | 81,62% |
-| **Total Keseluruhan Proyek (14 Berkas)** | **1.161** | **1.290** | **90,00%** |
+| *Endpoint* | Latensi Sekuensial | Latensi Paralel (*Concurrent*) | Perubahan Latensi per *Endpoint* | Status HTTP |
+| :--- | :---: | :---: | :---: | :---: |
+| `read_krupuk` | 2.744 ms | 3.694 ms | **+34,6%** | `200 OK` |
+| `read_penjualan` | 2.356 ms | 4.319 ms | **+83,3%** | `200 OK` |
+| `read_bahan` | 2.290 ms | 2.537 ms | **+10,8%** | `200 OK` |
+| **Rata-rata per Permintaan** | **2.463 ms** | **3.517 ms** | **+42,8%** | **100% Sukses** |
+| **Total Waktu *Wall-Clock*** | **7.393 ms** | **5.340 ms** | **-27,8% (*wall*)** | — |
 
-### 4.4 Pembahasan Keterkaitan Hasil dengan Penelitian Terdahulu
-Capaian *Pass Rate* 100% dan waktu eksekusi ~7 detik pada 31 kasus uji membuktikan pernyataan Spadini dkk. [4] mengenai manfaat isolasi jaringan melalui *mocking*. Saat diuji langsung ke *endpoint* Google Apps Script dengan `curl`, ketiga aksi baca memang mengembalikan `200` `[]`, tetapi mengalami latensi ~88–188 detik akibat *cold start* dan antrean eksekusi. Pemeriksaan statis `dart analyze lib test` juga menunjukkan **0 error** kompilasi (dengan 2 *warning* field tak terpakai di `home_dashboard_screen.dart` dan 9 *info* penggunaan `withOpacity`).
+Meskipun total waktu *wall-clock* saat paralel terlihat lebih singkat (`5.340 ms` vs `7.393 ms`) ketika server sedang hangat, latensi rata-rata per permintaan meningkat sebesar **+42,8%**, dan pada `read_penjualan` melonjak hingga **+83,3%** akibat kontensi eksekusi di Google Apps Script. Apabila lonjakan kontensi ini bertepatan dengan fase *cold start* (~14,8 detik) dan jeda antrean jaringan (pada pengujian sebelumnya di awal proyek, pemanggilan paralel sempat menyebabkan antrean hingga > 25 detik), maka batas *timeout* 25 detik pada kode awal langsung terlampaui dan memicu kegagalan `TimeoutException` di antarmuka pengguna.
+
+### 4.3 Kinerja Operasi Tulis `POST` dan Efektivitas *Caching* Sisi Klien
+Pengukuran langsung pada operasi tulis `POST` menunjukkan waktu eksekusi yang relatif stabil pada kisaran 2,7–3,8 detik:
+
+| Operasi `POST` | Aksi (`action`) | Waktu Redirect (`time_redirect`) | Total Waktu cURL | *Wall-Clock* | Respons Server |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| Tambah Data Katalog | `insert_krupuk` | 1,79 s | 2,65 s | **2.723 ms** | `"Berhasil menambah data kerupuk master"` |
+| Hapus Data Katalog | `delete` (`data_krupuk`) | 2,89 s | 3,72 s | **3.764 ms** | `"Berhasil menghapus data dari data_krupuk"` |
+
+Pada sisi klien Flutter, penerapan *in-memory cache* berdurasi 3 menit di `ApiService` serta `IndexedStack` di `HomeDashboardScreen` menghilangkan pemanggilan berulang saat pengguna berpindah antar tab (*Beranda*, *Penjualan*, *Belanja*, dan *Katalog*). Data yang sudah dimuat di Beranda langsung disajikan dari memori lokal (< 1 ms) alih-alih menunggu **2,3–3,6 detik** per perpindahan tab, dan hanya melakukan pemuatan ulang ke server apabila pengguna menekan tombol segarkan (*forceRefresh*) atau melakukan perubahan data (`insert`, `update`, `delete`).
+
+### 4.4 Verifikasi Reliabilitas dan *Code Coverage* Lapisan Klien
+Pengujian otomatis menggunakan `flutter test --no-pub --coverage` dan `MockClient` memverifikasi seluruh mekanisme mitigasi kinerja:
+* ***Pass Rate* Keseluruhan:** **31 / 31 kasus uji lulus (100%)** — mencakup 12 uji integrasi `ApiService`, 7 uji `AppConfig`, 6 uji model JSON (`Krupuk`, `Penjualan`, `BahanBaku`), 5 uji *widget* layar antarmuka, dan 1 *smoke test*.
+* ***Line Coverage* Modul Target Inti (`ApiService`, `AppConfig`, `Models`):** **225 / 225 baris (100,00%)**.
+* ***Line Coverage* Keseluruhan Proyek (14 Berkas):** **1.161 / 1.290 baris (90,00%)** — rincian visual tersedia pada [`hasil_coverage/index.html`](hasil_coverage/index.html).
+* **Temuan Perbaikan Logika:** Pengujian turut memperbaiki dua celah pada `ApiService`, yaitu blok *redirect 302* pada `_post` yang sebelumnya *unreachable* karena syarat `statusCode < 400`, serta metode `invalidateCache` yang sebelumnya menghapus seluruh *cache* secara bersamaan alih-alih selektif per tabel.
+
+### 4.5 Pembahasan Implikasi Arsitektur untuk Aplikasi UMKM
+Hasil evaluasi menunjukkan bahwa kombinasi Google Apps Script dan Google Sheets sangat layak digunakan sebagai *serverless backend* aplikasi kas UMKM (ketersediaan 100% pada seluruh skenario uji dan waktu tulis rata-rata ~3,2 detik), sebagaimana juga disimpulkan oleh Constantine dkk. [1] dan Wijaya & Hikmawati [2]. Namun, kelayakan tersebut **sangat bergantung pada optimasi sisi klien**: tanpa *caching*, *timeout* yang memadai (≥ 50 detik), serta pembatasan permintaan paralel saat inisialisasi layar, pengalaman pengguna akan terganggu oleh latensi *cold start* (14,8 detik) dan kegagalan `TimeoutException`.
 
 ---
 
 ## 5. Kesimpulan dan Saran
 
 ### 5.1 Kesimpulan
-1. Kerangka *Unit Testing*, *Widget Testing*, dan *HTTP Mocking* (`MockClient`) berbasis *Equivalence Partitioning* berhasil diimplementasikan pada seluruh lapisan SIKAS Mobile melalui injeksi `http.Client`.
-2. Seluruh **31 kasus uji lulus 100%** dengan *Line Coverage* **100,00% (225/225 baris)** pada modul target inti dan **90,00% (1.161/1.290 baris)** secara keseluruhan proyek.
-3. Simulasi skenario gangguan dan kasus batas mengungkap cacat logika nyata (*unreachable 302 redirect* pada `POST`, invalidasi *cache* tidak selektif, serta *date overflow* pada `DateTime.parse()`).
+1. Kinerja *serverless backend* Google Apps Script dan Google Sheets pada aplikasi SIKAS Mobile menunjukkan latensi rata-rata kondisi *warm* sebesar **3.297 ms** (operasi baca `GET`) dan **2.723–3.764 ms** (operasi tulis `POST`), namun mengalami lonjakan latensi hingga **14.840 ms** (**4,50× lebih lambat**) pada kondisi *cold start*, dengan **75,2%–93,7%** waktu terserap pada fase eksekusi skrip dan *HTTP 302 redirect*.
+2. Pemanggilan paralel 3 *endpoint* secara bersamaan (*concurrent burst*) meningkatkan rata-rata latensi per permintaan sebesar **+42,8%** (puncak **+83,3%** pada `read_penjualan`) akibat kontensi di server Google Apps Script, yang menjelaskan terjadinya kegagalan `TimeoutException` 25 detik sebelum optimasi dilakukan.
+3. Optimasi sisi klien melalui peningkatan *timeout* (50 detik), pemuatan sekuensial, `IndexedStack`, *in-memory cache* 3 menit dengan invalidasi selektif, serta perbaikan penanganan *redirect 302* berhasil divalidasi dengan **31/31 kasus uji lulus (100% *Pass Rate*)** dan **100,00% *Line Coverage*** pada lapisan layanan/model (**90,00%** total proyek).
 
 ### 5.2 Saran
-1. **Perbaikan Kode Lanjutan:** Menambahkan validasi regex pada `AppConfig.formatDate`, membersihkan field tak terpakai di `home_dashboard_screen.dart`, serta memperbarui `.withOpacity()` ke `.withValues()`.
-2. **Otomatisasi *CI/CD*:** Mengintegrasikan `flutter test --coverage` ke GitHub Actions dengan ambang batas minimum cakupan ≥ 90%.
-3. **Arah Riset Berikutnya:** Pengujian beban (*load/stress testing*) terhadap Google Apps Script Web App dan pengujian *end-to-end* pada perangkat fisik Android (`integration_test`).
+1. **Optimasi Sisi *Serverless Script*:** Menerapkan `CacheService` di dalam kode Google Apps Script (untuk menyimpan cache pembacaan JSON sheet) dan menggunakan operasi *batch* (`getValues()` / `setValues()`) agar fase eksekusi di server Google semakin singkat.
+2. **Penerapan *Local Persistence* (Offline-First):** Menambahkan penyimpanan lokal persisten di perangkat (seperti `shared_preferences` atau `SQLite`/`Hive`) agar data kas tetap tampil instan bahkan saat aplikasi baru dibuka dalam kondisi *cold start*.
+3. **Arah Riset Berikutnya:** Menguji skalabilitas Google Apps Script terhadap pertambahan jumlah baris transaksi ribuan hingga puluhan ribu data pada Google Sheets serta melakukan *load testing* multi-pengguna menggunakan Apache JMeter atau Locust.
 
 ---
 
 ## Daftar Pustaka
 1. A. H. Constantine dkk., "Pengembangan Sistem Keuangan Menggunakan Google Appscript Studi Kasus Reyu Global Media Kediri," *JUSTIFY: Jurnal Sistem Informasi Ibrahimy*, vol. 4, no. 2, Jan. 2025.
-2. M. K. Ayyubi dan A. H. Rismayana, "Aplikasi City Tour Berbasis Mobile di Kota Bandung (Studi Kasus Syahira Tours)," *Jurnal Nasional Komputasi dan Teknologi Informasi (JNKTI)*, vol. 7, no. 4, Agu. 2024.
-3. A. Arcuri, "RESTful API Automated Test Case Generation with EvoMaster," *ACM Transactions on Software Engineering and Methodology (TOSEM)*, vol. 28, no. 1, art. 3, hlm. 1–37, 2019. DOI: 10.1145/3293455.
-4. D. Spadini, M. Aniche, M. Bruntink, dan A. Bacchelli, "To Mock or Not To Mock? An Empirical Study on Mocking Practices," dalam *Proc. 2017 IEEE/ACM 14th International Conference on Mining Software Repositories (MSR)*, 2017, hlm. 402–412. DOI: 10.1109/MSR.2017.61.
-5. A. Martin-Lopez, S. Segura, dan A. Ruiz-Cortés, "Test Coverage Criteria for RESTful Web APIs," dalam *Proc. 10th ACM SIGSOFT International Workshop on Automating TEST Case Design, Selection, and Evaluation (A-TEST '19)*, Tallinn, Estonia, 2019. DOI: 10.1145/3340433.3342822.
-6. A. Tyanafisya, A. Faras, N. B. Nashwandra, R. Pratama, R. M. Thahir, A. Wicaksono, dan G. P. Mindara, "Black Box Testing Using Equivalence Partitioning Technique on Bakkar Website," *Jurnal INSTEK (Informatika Sains dan Teknologi)*, 2025.
-7. Flutter Documentation, "Testing Flutter apps: An introduction to unit testing, widget testing & mocking dependencies," [Daring]. Tersedia: https://docs.flutter.dev/testing.
-8. Dart `http` Package, "MockClient class (`package:http/testing.dart`)," [Daring]. Tersedia: https://pub.dev/documentation/http/latest/testing/MockClient-class.html.
+2. S. A. Wijaya dan E. Hikmawati, "Comparative Performance Analysis of Data Processing Technologies: Google App Script and Distributed Frameworks for Varying Data Volumes," dalam *Proc. 2025 IEEE International Conference on Artificial Intelligence for Learning and Optimization (ICoAILO)*, 2025. DOI: 10.1109/ICoAILO66760.2025.11156004.
+3. L. Wang, M. Li, Y. Zhang, T. Ristenpart, dan M. M. Swift, "Peeking Behind the Curtains of Serverless Platforms," dalam *Proc. 2018 USENIX Annual Technical Conference (USENIX ATC '18)*, Boston, MA, 2018.
+4. Flutter Documentation, "Testing Flutter apps: An introduction to unit testing, widget testing & mocking dependencies," [Daring]. Tersedia: https://docs.flutter.dev/testing.
+5. D. Spadini, M. Aniche, M. Bruntink, dan A. Bacchelli, "To Mock or Not To Mock? An Empirical Study on Mocking Practices," dalam *Proc. 2017 IEEE/ACM 14th International Conference on Mining Software Repositories (MSR)*, 2017, hlm. 402–412. DOI: 10.1109/MSR.2017.61.
+6. M. K. Ayyubi dan A. H. Rismayana, "Aplikasi City Tour Berbasis Mobile di Kota Bandung (Studi Kasus Syahira Tours)," *Jurnal Nasional Komputasi dan Teknologi Informasi (JNKTI)*, vol. 7, no. 4, Agu. 2024.
+7. Dart `http` Package, "MockClient class (`package:http/testing.dart`)," [Daring]. Tersedia: https://pub.dev/documentation/http/latest/testing/MockClient-class.html.

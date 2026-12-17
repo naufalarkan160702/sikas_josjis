@@ -27,10 +27,10 @@ flutter test --coverage
 ```
 
 ### 2. [`penelitian/`](penelitian/)
-Berisi naskah artikel penelitian berjudul *"Analisis Code Coverage dan Keandalan Integrasi Google Apps Script Menggunakan Unit Testing dan HTTP Mocking"*:
-* `penelitian/Artikel_Penelitian_SIKAS_Mobile.pdf` — Naskah artikel ilmiah siap cetak (9 halaman A4).
+Berisi naskah artikel penelitian berjudul *"Evaluasi Kinerja Serverless Backend Berbasis Google Apps Script dan Google Sheets pada Aplikasi Pencatatan Keuangan UMKM"*:
+* `penelitian/Artikel_Penelitian_SIKAS_Mobile.pdf` — Naskah artikel ilmiah siap cetak.
 * `penelitian/Artikel_Penelitian_SIKAS_Mobile.md` — Versi Markdown artikel.
-* `penelitian/hasil_coverage/` — Salinan laporan visual HTML (`index.html`) dan data `lcov.info` (*Pass Rate* 100% dari 31 kasus uji, *Line Coverage* 100,00% modul inti / 90,00% total proyek).
+* `penelitian/hasil_coverage/` — Salinan laporan visual HTML (`index.html`) dan data `lcov.info` (verifikasi lapisan klien: *Pass Rate* 100% dari 31 kasus uji, *Line Coverage* 100,00% modul inti / 90,00% total proyek).
 
 ### 3. [`referensi/`](referensi/)
 Berisi daftar lengkap rujukan ilmiah (IEEE, ACM, jurnal nasional, dan dokumentasi resmi Flutter/Dart) yang disitasi di dalam artikel:
