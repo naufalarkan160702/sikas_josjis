@@ -1,45 +1,86 @@
-# Miscellaneous
+# ==========================================
+# OS, Editor & IDE (Root & Subfolder)
+# ==========================================
+.DS_Store
+Thumbs.db
+desktop.ini
 *.class
 *.log
 *.pyc
 *.swp
-.DS_Store
-.atom/
-.build/
-.buildlog/
-.history
-.svn/
-.swiftpm/
-migrate_working_dir/
-
-# IntelliJ related
+*.tmp
+~$*
 *.iml
 *.ipr
 *.iws
 .idea/
-
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
+**/.idea/
+.history/
+.svn/
 #.vscode/
 
-# Flutter/Dart/Pub related
-**/doc/api/
-**/ios/Flutter/.last_build_id
+# ==========================================
+# Flutter / Dart / Pub (Folder aplikasi/)
+# ==========================================
 .dart_tool/
-.flutter-plugins
-.flutter-plugins-dependencies
-.pub-cache/
+**/.dart_tool/
 .pub/
-/build/
+**/.pub/
+.pub-cache/
+**/.pub-cache/
+.flutter-plugins
+**/.flutter-plugins
+.flutter-plugins-dependencies
+**/.flutter-plugins-dependencies
+**/doc/api/
 
-# Symbolication related
+# Build & Ephemeral Outputs
+build/
+**/build/
+aplikasi/build/
+.build/
+**/.build/
+.buildlog/
+**/.buildlog/
+.swiftpm/
+**/.swiftpm/
+migrate_working_dir/
+**/migrate_working_dir/
+
+# Symbolication & Obfuscation
 app.*.symbols
-
-# Obfuscation related
+**/app.*.symbols
 app.*.map.json
+**/app.*.map.json
 
-# Android Studio will place build artifacts here
-/android/app/debug
-/android/app/profile
-/android/app/release
+# Android / Gradle / Android Studio
+aplikasi/android/.gradle/
+aplikasi/android/local.properties
+aplikasi/android/app/debug/
+aplikasi/android/app/profile/
+aplikasi/android/app/release/
+aplikasi/android/captures/
+aplikasi/android/gradlew
+aplikasi/android/gradlew.bat
+aplikasi/android/gradle/wrapper/gradle-wrapper.jar
+
+# iOS / macOS / Windows / Linux Generated
+**/ios/Flutter/.last_build_id
+aplikasi/ios/Flutter/Generated.xcconfig
+aplikasi/ios/Flutter/flutter_export_environment.sh
+aplikasi/ios/Runner/GeneratedPluginRegistrant.*
+aplikasi/macos/Flutter/ephemeral/
+aplikasi/windows/flutter/ephemeral/
+aplikasi/linux/flutter/ephemeral/
+
+# ==========================================
+# Dokumen Sementara (penelitian/ & referensi/)
+# ==========================================
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.out
+*.synctex.gz
+*.toc

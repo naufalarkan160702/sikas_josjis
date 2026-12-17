@@ -1,16 +1,38 @@
-# sikas_josjis
+# SIKAS Mobile (`sikas_josjis`) — Repository Aplikasi, Penelitian & Referensi
 
-A new Flutter project.
+Repositori ini berisi proyek aplikasi pencatatan kas & stok UMKM Kerupuk berbasis Flutter (**SIKAS Mobile**) beserta dokumentasi artikel ilmiah dan daftar pustaka rujukannya dalam satu struktur terorganisir.
 
-## Getting Started
+---
 
-This project is a starting point for a Flutter application.
+## Struktur Direktori
 
-A few resources to get you started if this is your first Flutter project:
+```text
+sikas_josjis/
+├── aplikasi/       # Source code aplikasi Flutter (lib/, test/, coverage/, pubspec.yaml, dll.)
+├── penelitian/     # Artikel ilmiah (.pdf & .md) dan salinan laporan visual Code Coverage
+└── referensi/      # Daftar pustaka lengkap (DAFTAR_REFERENSI.md & referensi.bib)
+```
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+### 1. [`aplikasi/`](aplikasi/)
+Berisi proyek penuh Flutter **SIKAS Mobile** yang terintegrasi dengan Google Sheets melalui Google Apps Script Web App API, lengkap dengan rangkaian *unit test*, *HTTP mocking*, dan *widget test*:
+* `aplikasi/lib/` — Kode sumber aplikasi (`ApiService`, `AppConfig`, `Models`, dan 8 layar antarmuka).
+* `aplikasi/test/` — 31 kasus uji otomatis (`api_service_test.dart`, `app_config_test.dart`, `models_test.dart`, `screens_widget_test.dart`, `widget_test.dart`).
+* `aplikasi/coverage/` — Laporan hasil `flutter test --coverage` (`lcov.info` & `html/index.html`).
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+**Cara menjalankan pengujian:**
+```bash
+cd aplikasi
+flutter pub get
+flutter test --coverage
+```
+
+### 2. [`penelitian/`](penelitian/)
+Berisi naskah artikel penelitian berjudul *"Analisis Code Coverage dan Keandalan Integrasi Google Apps Script Menggunakan Unit Testing dan HTTP Mocking"*:
+* `penelitian/Artikel_Penelitian_SIKAS_Mobile.pdf` — Naskah artikel ilmiah siap cetak (9 halaman A4).
+* `penelitian/Artikel_Penelitian_SIKAS_Mobile.md` — Versi Markdown artikel.
+* `penelitian/hasil_coverage/` — Salinan laporan visual HTML (`index.html`) dan data `lcov.info` (*Pass Rate* 100% dari 31 kasus uji, *Line Coverage* 100,00% modul inti / 90,00% total proyek).
+
+### 3. [`referensi/`](referensi/)
+Berisi daftar lengkap rujukan ilmiah (IEEE, ACM, jurnal nasional, dan dokumentasi resmi Flutter/Dart) yang disitasi di dalam artikel:
+* `referensi/DAFTAR_REFERENSI.md` — Ringkasan literatur, DOI/tautan, serta relevansinya terhadap penelitian.
+* `referensi/referensi.bib` — Berkas BibTeX untuk impor ke Zotero, Mendeley, atau LaTeX.
